@@ -11,7 +11,7 @@
   in a session is sent to the owner, not committed. Public ids (Firebase web config) are fine in code.
 
 ## Google Play launch (in progress, started 2026-11-12)
-- The plan, the decisions and every step: `docs/PLAY_LAUNCH_PLAN.md` (Hebrew). Stage 0 is decided (see the doc). The GitHub APK is frozen at v92: `android.yml` builds only the Play AAB
+- The plan, the decisions and every step: `docs/PLAY_LAUNCH_PLAN.md` (Hebrew). Stage 0 is decided (see the doc). The GitHub APK is frozen (v92; on 9.12 the owner asked for one more hop, release `android-v97-1`, built by `github-apk-once.yml`, which has no updater, so the phone stays on v97 until Play): `android.yml` builds only the Play AAB
   (versionCode 1000 + run number, upload key = the existing `ANDROID_KEYSTORE_*` secrets).
 - The owner asked: give their steps ONE AT A TIME (one form per message), in Hebrew only, complete in the reply (links, exact text to copy),
   never "see the repo".
