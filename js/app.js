@@ -29,7 +29,7 @@ const $ = (id) => document.getElementById(id);
 // Bumped alongside sw.js's CACHE constant on every deploy-affecting change —
 // shown in Settings so it's possible to confirm exactly which build is
 // actually running on a device instead of guessing whether an update landed.
-const APP_VERSION = 'v97';
+const APP_VERSION = 'v98';
 const ACTIVE_KEY = 'wl_active';
 const AUTOCLOSE_KEY = 'wl_autoclose'; // id of an auto-closed shift awaiting user review
 const MIN_SHIFT_MS = 60000;   // shifts under a minute are treated as an accidental double-tap
@@ -271,7 +271,7 @@ function punch() {
     // and can go stale; this lets it ask the entries — the authoritative
     // record — whether that shift was already clocked out, without having to
     // reconstruct the answer from a date and a timezone.
-    const entry = { type: 'work', date: toISO(startD), jobId: active.jobId || jobFilter || '', start: hhmm(startD), end: hhmm(endD), breakMin, rate: '', note: '', shiftStart: active.start };
+    const entry = { type: 'work', date: toISO(startD), jobId: active.jobId || filterJobId(), start: hhmm(startD), end: hhmm(endD), breakMin, rate: '', note: '', shiftStart: active.start };
     // Add the entry BEFORE clearing the active shift: clearing it fires a
     // synchronous change event that re-checks the daily reminder, and if the
     // entry didn't exist yet at that instant, it would look like "nothing
@@ -292,7 +292,7 @@ function punch() {
     renderMonth(); renderHero();
     toast(`נשמר · ${fmtHours(workedMinutes(entry))} שעות · הקש על הרישום לעריכה`);
   } else {
-    setActive({ start: Date.now(), jobId: jobFilter || '' });
+    setActive({ start: Date.now(), jobId: filterJobId() });
     haptic('medium');
     renderHero();
   }
@@ -399,7 +399,21 @@ function shiftRange(delta) {
   renderMonth(); renderAll();
 }
 function shiftReports(delta) { if (viewRange) shiftRange(delta); else shiftMonth(delta); }
-function jobFilteredEntries() { return jobFilter ? store.entries.filter((e) => (e.jobId || '') === jobFilter) : store.entries; }
+// Workplaces: the main one — every entry not assigned elsewhere, paid at
+// settings.rate, named settings.mainJobName — and any additional ones
+// (settings.jobs, each with its own rate). An entry whose additional
+// workplace was deleted is back at the main one, as rateOf() already pays it.
+const MAIN_JOB = '__main'; // jobFilter value for the main workplace
+function mainJobName() { return String(store.settings.mainJobName || '').trim(); }
+function mainJobShort() { return mainJobName() || 'ראשי'; }
+function entryJob(e) { return e.jobId && jobsList().some((j) => j.id === e.jobId) ? e.jobId : ''; }
+function jobFilteredEntries() {
+  if (!jobFilter) return store.entries;
+  if (jobFilter === MAIN_JOB) return store.entries.filter((e) => !entryJob(e));
+  return store.entries.filter((e) => (e.jobId || '') === jobFilter);
+}
+// The workplace a new entry or shift goes to while a filter is on.
+function filterJobId() { return jobFilter && jobFilter !== MAIN_JOB ? jobFilter : ''; }
 // The reports page's entries: the month's, or the picked range's.
 function scopeEntries() { const sc = viewScope(); return jobFilteredEntries().filter((e) => inRange(e, sc)).sort((a, b) => b.date.localeCompare(a.date) || (b.start || '').localeCompare(a.start || '')); }
 // "בדצמבר" / "בטווח הזה" — for the report's sentences.
@@ -1083,7 +1097,7 @@ function renderJobChips(sel) {
   const jobs = jobsList();
   $('jobField').hidden = jobs.length === 0;
   if (!jobs.length) { $('fJob').value = ''; return; }
-  $('jobChips').innerHTML = `<button type="button" data-job="">ללא</button>` +
+  $('jobChips').innerHTML = `<button type="button" data-job="">${escapeHtml(mainJobShort())}</button>` +
     jobs.map((j) => `<button type="button" data-job="${j.id}">${escapeHtml(j.name)}</button>`).join('');
   setJobChip(sel || '');
 }
@@ -1115,7 +1129,7 @@ function openEntry(id = null) {
     setFBreak(suggestedBreakMinutes(rawShiftMinutes('09:00', '17:00'), store.settings));
     setFPayPct(100);
     $('fRate').value = ''; $('fNote').value = '';
-    renderJobChips(jobFilter || '');
+    renderJobChips(filterJobId());
     setFormType('work'); del.hidden = true;
   }
   setMore(false);
@@ -1242,7 +1256,7 @@ let settingsFormSnapshot = '';
 // reminder-time already save immediately on change, so closing the sheet never
 // loses them.
 function serializeSettingsForm() {
-  return JSON.stringify({ n: $('sName').value, r: $('sRate').value, g: $('sGoal').value, gw: $('sGoalWeek').value, sr: $('sShiftRemind').value, sm: $('sShiftMax').value, ab: $('sAutoBreak').value, od: [...offDaysPick].sort(), ho: $('sHolidaysOff').checked, me: monthEndFromForm() });
+  return JSON.stringify({ n: $('sName').value, mj: $('sMainJob').value, r: $('sRate').value, g: $('sGoal').value, gw: $('sGoalWeek').value, sr: $('sShiftRemind').value, sm: $('sShiftMax').value, ab: $('sAutoBreak').value, od: [...offDaysPick].sort(), ho: $('sHolidaysOff').checked, me: monthEndFromForm() });
 }
 // Pay month: closes at the end of the calendar month, or on a fixed day
 // (the stepper, 1–28). 25 is offered first — it's the common close.
@@ -1268,6 +1282,7 @@ function renderOffDaysChips() {
 function openSettings() {
   const s = store.settings;
   $('sName').value = s.name || '';
+  $('sMainJob').value = s.mainJobName || '';
   $('sRate').value = s.rate || 0;
   $('sGoal').value = s.goalHours || 0;
   $('sGoalWeek').value = s.goalWeekHours || 0;
@@ -1306,6 +1321,7 @@ function renderJobFilter() {
   const jobs = jobsList();
   const html = jobs.length
     ? `<button class="${jobFilter === null ? 'on' : ''}" data-job="">הכל</button>` +
+      `<button class="${jobFilter === MAIN_JOB ? 'on' : ''}" data-job="${MAIN_JOB}">${escapeHtml(mainJobShort())}</button>` +
       jobs.map((j) => `<button class="${jobFilter === j.id ? 'on' : ''}" data-job="${j.id}">${escapeHtml(j.name)}</button>`).join('')
     : '';
   ['jobFilterR', 'jobFilterM'].forEach((id) => { const el = $(id); if (el) { el.innerHTML = html; el.hidden = jobs.length === 0; } });
@@ -1316,7 +1332,7 @@ function renderJobsList() {
   const jobs = jobsList(), el = $('jobsList');
   el.innerHTML = jobs.length
     ? jobs.map((j) => `<div class="job-row" data-job="${j.id}"><span class="jn">${escapeHtml(j.name)}</span><span class="jr">₪${j.rate || 0}/שעה</span><span class="jedit">${svg('pencil')}</span></div>`).join('')
-    : `<div class="jobs-empty">אין מקומות עבודה. הוסיפו כדי לשייך רישומים ולראות שכר נפרד לכל מקום.</div>`;
+    : `<div class="jobs-empty">עובדים גם במקום נוסף? הוסיפו אותו עם שכר משלו, והרישומים והשכר יופרדו לפי מקום.</div>`;
 }
 let jobFormSnapshot = '';
 function serializeJobForm() { return JSON.stringify({ n: $('jName').value, r: $('jRate').value }); }
@@ -1331,7 +1347,7 @@ function openJob(id) {
     $('jName').value = j.name; $('jRate').value = j.rate ?? '';
     del.hidden = false;
   } else {
-    $('jobSheetTitle').textContent = 'מקום עבודה חדש';
+    $('jobSheetTitle').textContent = 'מקום עבודה נוסף';
     $('jobForm').reset();
     del.hidden = true;
   }
@@ -1358,7 +1374,7 @@ function submitJob(ev) {
 }
 async function deleteCurrentJob() {
   if (!editingJobId) return;
-  const ok = await showConfirm({ title: 'למחוק מקום עבודה?', message: 'הרישומים שלו יישארו — אבל בלי שיוך למקום.', confirmText: 'מחיקה', danger: true, icon: 'trash' });
+  const ok = await showConfirm({ title: 'למחוק מקום עבודה?', message: `הרישומים שלו יישארו ויעברו ל${mainJobName() ? `־${mainJobName()}` : 'מקום העבודה הראשי'}.`, confirmText: 'מחיקה', danger: true, icon: 'trash' });
   if (!ok) return;
   const jobs = jobsList().filter((j) => j.id !== editingJobId);
   if (jobFilter === editingJobId) jobFilter = null;
@@ -1451,7 +1467,7 @@ function shiftHoursFromForm() {
 function submitSettings(ev) {
   ev.preventDefault();
   store.saveSettings({
-    name: $('sName').value.trim(), rate: Number($('sRate').value) || 0,
+    name: $('sName').value.trim(), mainJobName: $('sMainJob').value.trim(), rate: Number($('sRate').value) || 0,
     goalHours: Number($('sGoal').value) || 0, goalWeekHours: Number($('sGoalWeek').value) || 0,
     reminder: $('sReminder').checked, reminderTime: reminderPick,
     offDays: [...offDaysPick].sort(), holidaysOff: $('sHolidaysOff').checked,
@@ -1462,6 +1478,7 @@ function submitSettings(ev) {
   applyTheme();
   settingsFormSnapshot = serializeSettingsForm();
   closeSheet($('settingsSheet')); toast('ההגדרות נשמרו');
+  renderJobFilter();
   reminderNotifiedFor = ''; refreshReminder();
 }
 
@@ -1710,7 +1727,8 @@ function exportArgs() {
   const label = viewRange ? `${dotDate(sc.from, true)} – ${dotDate(sc.to, true)}`
     : `${MONTHS[viewMonth]} ${viewYear}${endDay() ? ` · ${dotDate(sc.from)}–${dotDate(sc.to)}` : ''}`;
   const fileTag = viewRange ? `${sc.from}_${sc.to}` : `${MONTHS[viewMonth]}-${viewYear}`;
-  return { entries, settings: s, label, fileTag, totalPay };
+  const wp = jobFilter === MAIN_JOB ? mainJobName() : jobFilter ? jobName(jobFilter) : '';
+  return { entries, settings: s, label: wp ? `${label} · ${wp}` : label, fileTag, totalPay };
 }
 async function runExportPdf() {
   closeSheet($('exportSheet'));

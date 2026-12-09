@@ -281,11 +281,21 @@
         </div>
 
         <details class="set-group" data-group="pay">
-          <summary><span class="sg-ic" data-ic="wallet"></span><span class="sg-text"><b>שכר ומקומות עבודה</b><small>שכר לשעה · חודש השכר · מקומות עבודה · שם לדוח</small></span><span class="sg-chev" data-ic="chevDown"></span></summary>
+          <summary><span class="sg-ic" data-ic="wallet"></span><span class="sg-text"><b>שכר ומקומות עבודה</b><small>מקום העבודה · שכר לשעה · חודש השכר · שם לדוח</small></span><span class="sg-chev" data-ic="chevDown"></span></summary>
           <div class="sg-body">
-            <div class="field">
-              <span class="field-label">שכר לשעה</span>
-              <div class="input-wrap"><span class="input-prefix">₪</span><input type="number" id="sRate" min="0" step="any" inputmode="decimal" value="0" /></div>
+            <!-- The main workplace: every entry not assigned to an additional
+                 one. Shown as a workplace of its own, with a name, so adding
+                 another reads as "another", not as the first. -->
+            <div class="workplace-card">
+              <div class="wp-head"><span class="wp-ic" data-ic="work"></span><b>מקום העבודה שלי</b></div>
+              <div class="field">
+                <span class="field-label">שם המקום</span>
+                <input type="text" id="sMainJob" maxlength="30" placeholder="למשל: שם החברה" />
+              </div>
+              <div class="field">
+                <span class="field-label">שכר לשעה</span>
+                <div class="input-wrap"><span class="input-prefix">₪</span><input type="number" id="sRate" min="0" step="any" inputmode="decimal" value="0" /></div>
+              </div>
             </div>
             <!-- Pay month: when the employer closes the month on a fixed day
                  (e.g. the 25th), every monthly sum follows those dates. -->
@@ -307,9 +317,9 @@
               <p class="form-note" id="sMonthNote"></p>
             </div>
             <div class="field">
-              <span class="field-label">מקומות עבודה <em>(שכר לכל אחד)</em></span>
+              <span class="field-label">מקומות עבודה נוספים <em>(שכר לכל אחד)</em></span>
               <div class="jobs-list" id="jobsList"></div>
-              <button type="button" class="btn ghost-line" id="addJobBtn">+ הוספת מקום עבודה</button>
+              <button type="button" class="btn ghost-line" id="addJobBtn">+ הוספת מקום עבודה נוסף</button>
             </div>
             <div class="field">
               <span class="field-label">השם שלי <em>(מופיע בדוח)</em></span>

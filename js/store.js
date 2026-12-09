@@ -134,6 +134,7 @@ const TS_UNDATED = 1;
 
 export const DEFAULT_SETTINGS = {
   name: '',
+  mainJobName: '',    // שם מקום העבודה הראשי (כל רישום שלא שויך למקום נוסף); שכרו הוא rate
   rate: 0,
   currency: '₪',
   goalHours: 0,       // יעד שעות חודשי

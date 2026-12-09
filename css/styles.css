@@ -693,6 +693,11 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; justif
 .range-preview .rp-days-txt { font-size: 14px; font-weight: 700; opacity: .85; }
 /* a segmented choice inside a settings group: same look as the chips beside it */
 .sg-body .seg { background: var(--surface); }
+/* the main workplace: a card of its own inside the pay group */
+.workplace-card { display: flex; flex-direction: column; gap: 14px; border: 2px solid var(--border); border-radius: 16px; padding: 14px; }
+.wp-head { display: flex; align-items: center; gap: 8px; font-size: 16px; }
+.wp-ic { display: grid; place-items: center; color: var(--primary); }
+.wp-ic svg { width: 20px; height: 20px; }
 .sg-body .seg button.on { background: var(--primary); color: var(--on-primary); box-shadow: none; }
 
 /* ---- list head with inline add ---- */

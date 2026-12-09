@@ -1,5 +1,5 @@
 // Service worker — offline-first for the app shell.
-const CACHE = 'worklog-v97';
+const CACHE = 'worklog-v98';
 const SHELL = [
   './',
   './index.html',
