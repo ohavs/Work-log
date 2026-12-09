@@ -20,6 +20,13 @@
   reference for flavors, the Play upload, fastlane listing and the forms' answers.
 - The owner asked: once I have console access (service account, step 4), review everything they filled in App content.
 - The public site for privacy/deletion pages is `ohavs/ohavs.github.io` (add it with `add_repo`, access push).
+- Where we stopped (9.12): App content is done except **Store listing**. The app is v96 (new orange "timesheet" icon,
+  `tools/icons/make.mjs`). Store images: `node tools/store/capture.mjs && node tools/store/screenshots.mjs` (fonts and
+  captures are fetched/regenerated, gitignored). Round 3 ("panorama", Hebrew only) is waiting for the owner's verdict;
+  the owner rejected Currency's brutalist look and magnified pieces of the screen, and asked to look at polished
+  listings in the store for inspiration. After approval: the same in en-US, then the Store listing form (texts in
+  `store/listing/<locale>/*.txt`; the owner uploads images by hand until the service account exists).
+- The owner paused the listing to fix something in the app first: ask what it is.
 
 ## Releasing a change
 Every user-visible change must bump **both** version numbers together, or the app won't update:

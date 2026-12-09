@@ -1,12 +1,20 @@
 // Draft launcher icon options (512 px, full bleed), rendered side by side for the owner to pick from.
 //   node tools/icons/options.mjs  ->  tools/icons/out/options.png
 import { createRequire } from 'node:module';
+import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const F = path.join(ROOT, 'tools/store/.fonts/rubik/package/files');
+// Rubik comes from npm (@fontsource/rubik) on the first run; tools/store/.fonts is gitignored.
+if (!fs.existsSync(F)) {
+  const dir = path.dirname(path.dirname(F));
+  fs.mkdirSync(dir, { recursive: true });
+  const tgz = execSync('npm pack @fontsource/rubik --silent', { cwd: dir }).toString().trim().split('\n').pop();
+  execSync(`tar xzf ${tgz} && rm ${tgz}`, { cwd: dir });
+}
 const OUT = path.join(ROOT, 'tools/icons/out'); fs.mkdirSync(OUT, { recursive: true });
 // Fonts as data URIs: a page made with setContent may not load file:// URLs.
 const ff = (w, f) => `@font-face{font-family:R;font-weight:${w};src:url(data:font/woff2;base64,${fs.readFileSync(path.join(F, f)).toString('base64')})}`;
