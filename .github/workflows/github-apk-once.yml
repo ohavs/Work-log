@@ -1,0 +1,120 @@
+name: One-time GitHub APK (v92 → current)
+
+# The GitHub APK has been frozen at v92 since 2026-11-12 (see android.yml);
+# the app moves to Google Play. Play isn't usable for the owner yet (Google
+# sign-in there waits for Play's app-signing SHA-1 in Firebase), so on
+# 2026-12-09 the owner asked for ONE more GitHub release, to bring the pay-
+# month feature (v97) to the phone that still runs v92.
+#
+# v92's in-app updater reads releases/latest, takes the number after "v" in
+# the tag, and installs the release's .apk — signed with the same key, so it
+# installs over v92 and keeps the data. The build itself is the Play build
+# (no updater, no install permission), so after this one hop the phone is
+# frozen again until it moves to Play.
+#
+# Runs when this file changes, or by hand. Not part of every push.
+on:
+  push:
+    branches:
+      - claude/hebrew-work-tracker-pwa-m0mv4q
+    paths:
+      - '.github/workflows/github-apk-once.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write   # to publish the release
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Copy web assets and sync the native project
+        run: |
+          node scripts/build-web.mjs
+          npx cap sync android
+
+      - name: Check the sign-in provider is configured
+        run: |
+          node -e "
+            const c = require('./android/app/src/main/assets/capacitor.config.json');
+            const p = ((c.plugins || {}).FirebaseAuthentication || {}).providers || [];
+            if (!p.includes('google.com')) { console.error('google.com missing from FirebaseAuthentication.providers'); process.exit(1); }
+            console.log('Sign-in providers:', p.join(', '));
+          "
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # Above v92's code (a run number, ~30) so Android takes it as an update.
+      - name: Stamp the version
+        id: version
+        run: |
+          APP_VERSION=$(grep -oP "APP_VERSION = '\\Kv[0-9]+" js/app.js)
+          CODE=$((1000 + GITHUB_RUN_NUMBER))
+          echo "name=$APP_VERSION" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          sed -i "s/versionCode 1$/versionCode $CODE/" android/app/build.gradle
+          sed -i "s/versionName \"1.0\"/versionName \"$APP_VERSION\"/" android/app/build.gradle
+          grep -n "versionCode\|versionName" android/app/build.gradle
+
+      - name: Decode the signing key
+        run: |
+          if [ -z "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 is missing: an update must be signed with the v92 key."
+            exit 1
+          fi
+          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > android/app/release.jks
+
+      - name: Build the APK
+        working-directory: android
+        env:
+          WL_KEYSTORE_FILE: release.jks
+          WL_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          WL_KEY_ALIAS: work-log
+          WL_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Name the APK and check its signature
+        id: apk
+        run: |
+          OUT="work-log-${{ steps.version.outputs.name }}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$OUT"
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)
+          "$APKSIGNER" verify --print-certs "$OUT" | grep -E "SHA-1|SHA-256" || true
+          echo "path=$OUT" >> "$GITHUB_OUTPUT"
+          ls -la "$OUT"
+
+      - name: Upload as a build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: work-log-apk
+          path: ${{ steps.apk.outputs.path }}
+          retention-days: 30
+
+      - name: Publish the release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-${{ steps.version.outputs.name }}-${{ github.run_number }}
+          name: ${{ steps.version.outputs.name }} (build ${{ github.run_number }})
+          files: ${{ steps.apk.outputs.path }}
+          make_latest: true
+          body: |
+            אפליקציית אנדרואיד — גרסה ${{ steps.version.outputs.name }}, עדכון אחרון מגיטהאב.
+
+            🔐 חתום במפתח הקבוע — מותקן מעל הגרסה הקיימת ושומר את הנתונים.
+            מכאן העדכונים יגיעו דרך Google Play.
