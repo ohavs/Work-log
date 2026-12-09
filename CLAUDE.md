@@ -20,7 +20,7 @@
   reference for flavors, the Play upload, fastlane listing and the forms' answers.
 - The owner asked: once I have console access (service account, step 4), review everything they filled in App content.
 - The public site for privacy/deletion pages is `ohavs/ohavs.github.io` (add it with `add_repo`, access push).
-- Where we stopped (9.12): App content is done except **Store listing**. The app is v96 (new orange "timesheet" icon,
+- Where we stopped (9.12): App content is done except **Store listing**. The app is v98 (icon: orange "timesheet" since v96,
   `tools/icons/make.mjs`). Store images: `node tools/store/capture.mjs && node tools/store/screenshots.mjs` (fonts and
   captures are fetched/regenerated, gitignored). Round 3 ("panorama", Hebrew only) is waiting for the owner's verdict;
   the owner rejected Currency's brutalist look and magnified pieces of the screen, and asked to look at polished
@@ -30,7 +30,7 @@
   25th → December = 26.11–25.12; all monthly sums go through `monthRange`/`monthScope`) + a date-range report on the
   Reports page (calendar chip). The Reports bar gained a chip, so the store captures may need regenerating.
   v98: the main workplace is a named card in Settings (`settings.mainJobName`, filter value `__main`).
-  Then back to the Store listing (round 3 verdict).
+  Next: ask the owner whether anything else in the app needs fixing; then back to the Store listing (round 3 verdict).
 
 ## Releasing a change
 Every user-visible change must bump **both** version numbers together, or the app won't update:

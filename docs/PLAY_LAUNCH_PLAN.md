@@ -1,6 +1,6 @@
 # תוכנית השקה ב־Google Play: שעות עבודה
 
-**סטטוס (9.12.2026): App content הושלם חוץ מ־Store listing (צילומים בסבב 3, ממתין לאישור אוהב). האפליקציה ב־v96 עם האייקון החדש. אוהב עצר כדי לתקן בעיה באפליקציה. גרסת הגיטהאב הוקפאה ב־v92, ועודכנה פעם אחת ל־v97 (9.12, לבקשת אוהב: חודש שכר + טווח תאריכים).**
+**סטטוס (9.12.2026): App content הושלם חוץ מ־Store listing (צילומים בסבב 3, ממתין לאישור אוהב). האפליקציה ב־v98: ‏v97 = חודש שכר שנסגר ביום קבוע (אצל אוהב ב־25) + דוח לפי טווח תאריכים; v98 = מקום העבודה הראשי מקבל שם וכרטיס בהגדרות. גרסת הגיטהאב הוקפאה ב־v92; עד ש־Play עובד, אוהב מקבל עדכונים לטלפון דרך `github-apk-once.yml` (הפעלה ידנית) וקישור הורדה ידני (ב־v97 ואילך אין מעדכן). אוהב בטלפון: v98 (או שעוד מתקין).**
 
 המודל: בדיוק כמו ב־Currency-26 (`ohavs/Currency-26`, ‏`docs/PLAY_LAUNCH_PLAN.md`), שאושרה ל־Production ב־12.11.2026:
 שתי גרסאות (github / play), ‏CI שבונה AAB ומעלה ל־Play דרך חשבון שירות, דף חנות שעולה מהריפו (fastlane),
@@ -152,7 +152,7 @@
 - [x] צעד 2 (12.11): ‏`work-log-v95-1033.aab` הועלה ידנית ל־Internal testing (Closed testing נעול עד שכל משימות ה־Dashboard מולאו).
 - [ ] **App content (עכשיו, טופס אחד בכל הודעה):** ✅ Privacy policy · ✅ Sign in details ("Is any part of your app restricted?" = No; לשנות ל־Yes עם הסבר כשיש פרימיום) · ✅ Ads (Yes) · ✅ Content rating (Everyone, PEGI 3, ברזיל 14+ בגלל רכישות) · ✅ Target audience (18+) · ✅ Data safety (12.11, לפי התשובות למטה) · ✅ Government apps (No) · ✅ Financial features (none) · ✅ Health (No) · ✅ Trader status (Yes, בלי ToS) · ✅ Category + contact (Productivity, המייל, ohavs.github.io) · ⬜ Store listing (אייקון: "דף שעות" כתום אושר 17.11, v96. צילומים: סבב 3 "פנורמה", בעברית בלבד עד אישור; נדחו: סגנון Currency, וזום על חלקי מסך)
   (מדיניות הפרטיות כבר כוללת AdMob ורכישות, 12.11.)
-- **הבא בתור:** (אחרי התיקון שאוהב ביקש) תשובה של אוהב על סבב 3 של הצילומים; אחריו אנגלית, ואז הטופס. תמונות: `node tools/store/capture.mjs && node tools/store/screenshots.mjs`. עד שיש חשבון שירות אוהב מעלה ידנית. אוהב ביקש: כשתהיה לי גישה לקונסולה (חשבון השירות, צעד 4), לעבור ולוודא את כל מה שמילא ב־App content.
+- **הבא בתור:** לשאול את אוהב אם יש עוד משהו לתקן באפליקציה; אחר כך תשובה של אוהב על סבב 3 של הצילומים (סרגל הדוחות קיבל כפתור טווח ב־v97, אז לצלם מחדש); אחריו אנגלית, ואז הטופס. תמונות: `node tools/store/capture.mjs && node tools/store/screenshots.mjs`. עד שיש חשבון שירות אוהב מעלה ידנית. אוהב ביקש: כשתהיה לי גישה לקונסולה (חשבון השירות, צעד 4), לעבור ולוודא את כל מה שמילא ב־App content.
 - אחרי App content: מסלול Closed testing (Alpha): מדינות, בודקים, release, שליחה לבדיקה. אז לשנות `PLAY_TRACK` ב־android.yml ל־`alpha`.
 - [ ] צעד 3: SHA-1 של App signing מ־Play ← Firebase, ו־`google-services.json` חדש.
 - [ ] צעד 4: חשבון השירות של Currency מקבל הרשאה לאפליקציה + Secret ‏`PLAY_SERVICE_ACCOUNT_JSON` בריפו הזה.
