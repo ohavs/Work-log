@@ -1,6 +1,6 @@
 // Pure financial/insight calculations for the "עוד" page.
 // All amounts are estimates (משוער). Israeli-style defaults, fully configurable.
-import { workedMinutes, decimalHours, entryType, isWork, inMonth, parseDate, MONTHS } from './util.js';
+import { workedMinutes, decimalHours, entryType, isWork, inRange, parseDate, MONTHS, monthRange, monthOf, monthEndDayOf } from './util.js';
 import { dailyHourTargetOf, monthQuota } from './workdays.js';
 
 export const DEFAULT_PAYROLL = {
@@ -57,6 +57,26 @@ export function rateOf(e, settings) {
 // show, so a 200% shift reads the same everywhere.
 export function entryPay(e, settings) {
   return decimalHours(workedMinutes(e)) * rateOf(e, settings) * payFactor(e);
+}
+
+// ---------------------------------------------------------------- scope
+// The stretch of dates a sum is taken over. Either a pay month —
+// { from, to, y, m, month: true }, with the dates the employer's month really
+// covers (see monthRange) — or any range the user picked: { from, to, month: false }.
+// A range is a month's sum only where it can honestly be one: a fixed monthly
+// salary or a fixed monthly travel amount has no share for "the 3rd to the
+// 17th", so those apply to whole pay months only.
+export function monthScope(settings, y, m) {
+  return { ...monthRange(y, m, monthEndDayOf(settings)), y, m, month: true };
+}
+export function rangeScope(settings, from, to) {
+  if (from > to) [from, to] = [to, from];
+  const endDay = monthEndDayOf(settings);
+  const { y, m } = monthOf(parseDate(to), endDay);
+  const r = monthRange(y, m, endDay);
+  // A range that is exactly one pay month is that month, in full.
+  if (r.from === from && r.to === to) return { from, to, y, m, month: true };
+  return { from, to, month: false };
 }
 
 // --- overtime: split a single day's hours into 100% / 125% / 150% tiers ---
@@ -120,15 +140,16 @@ export function sickDayIndex(entries, settings) {
   return out;
 }
 
-// One month's sick days, each with the day of the illness it is and what that
-// pays — the detail the reports page shows, and the same numbers grossForMonth
+// One scope's sick days, each with the day of the illness it is and what that
+// pays — the detail the reports page shows, and the same numbers grossFor
 // bills from.
-export function sickMonth(entries, settings, y, m) {
+export function sickMonth(entries, settings, y, m) { return sickFor(entries, settings, monthScope(settings, y, m)); }
+export function sickFor(entries, settings, scope) {
   const p = payrollOf(settings);
   const idx = sickDayIndex(entries, settings);
   const perDay = Number(p.sickDayHours) || 0;
   const days = entries
-    .filter((e) => entryType(e) === 'sick' && inMonth(e, y, m))
+    .filter((e) => entryType(e) === 'sick' && inRange(e, scope))
     .sort((a, b) => String(a.date).localeCompare(String(b.date)))
     .map((e) => {
       const dayInEpisode = idx.get(e.date) || 1;
@@ -162,12 +183,17 @@ export function sickMonth(entries, settings, y, m) {
 // shortfall) at that same daily rate, since they're excused, not missed.
 // With no hour goal configured there's nothing to measure a shortfall
 // against, so the full fixed amount is paid regardless of hours.
-export function grossForMonth(entries, settings, y, m) {
+//
+// Over a range that isn't a whole pay month a fixed salary has no honest
+// share, so `estimable` comes back false and gross 0 — the caller shows the
+// hours without a sum rather than a number that isn't one.
+export function grossForMonth(entries, settings, y, m) { return grossFor(entries, settings, monthScope(settings, y, m)); }
+export function grossFor(entries, settings, scope) {
   const p = payrollOf(settings);
   // Sick days are billed from the ladder, not at a flat day's pay — see
-  // sickMonth(). Computed from ALL entries so an illness that started last
+  // sickFor(). Computed from ALL entries so an illness that started last
   // month keeps counting into this one.
-  const sick = sickMonth(entries, settings, y, m);
+  const sick = sickFor(entries, settings, scope);
   let hours = 0, vacationDays = 0;
   // The part of the pay that exists only because a shift was paid above
   // 100% (e.g. 200% on election day) — kept apart so the report can say
@@ -177,7 +203,7 @@ export function grossForMonth(entries, settings, y, m) {
   const dayHours = new Map();
   const dayPayFlat = new Map();
   entries.forEach((e) => {
-    if (!inMonth(e, y, m)) return;
+    if (!inRange(e, scope)) return;
     if (isWork(e)) {
       const h = decimalHours(workedMinutes(e));
       hours += h;
@@ -206,7 +232,11 @@ export function grossForMonth(entries, settings, y, m) {
       ot125 += t125; ot150 += t150;
     }
   }
+  if (p.payMode === 'global' && !scope.month) {
+    return { gross: 0, hours, ot125, ot150, sick, premium, premiumHours, estimable: false };
+  }
   if (p.payMode === 'global') {
+    const { y, m } = scope;
     const base = Number(p.globalSalary) || 0; // the cap — gross never exceeds this, no bonus for extra hours
     const expected = expectedMonthlyHours(settings, y, m);
     // Scaled like the report's goals when a monthly ceiling trims the month.
@@ -224,7 +254,7 @@ export function grossForMonth(entries, settings, y, m) {
     // A fixed salary already covers the hours themselves; what a 200% day
     // adds on top is the extra share, at the configured hourly rate.
     gross += premium;
-    return { gross, hours, ot125, ot150, sick, premium, premiumHours };
+    return { gross, hours, ot125, ot150, sick, premium, premiumHours, estimable: true };
   }
 
   let gross = sickGross;
@@ -240,20 +270,24 @@ export function grossForMonth(entries, settings, y, m) {
   }
   // With overtime on, the premium is folded into each day's average rate and
   // multiplied by the tiers above; report the flat extra share either way.
-  return { gross, hours, ot125, ot150, sick, premium, premiumHours };
+  return { gross, hours, ot125, ot150, sick, premium, premiumHours, estimable: true };
 }
 
 // Travel/commute reimbursement for a month — either a fixed ₪ amount per day
 // actually worked, or one fixed ₪ amount for the whole month (mutually
 // exclusive, per travelMode). Kept separate from gross — untaxed, not
 // pensionable — and added straight to net, matching how travel reimbursement
-// works in Israeli payroll.
-export function travelForMonth(entries, settings, y, m) {
+// works in Israeli payroll. A fixed monthly amount belongs to whole pay
+// months only; over a partial range it's left out and flagged (monthlyLeftOut).
+export function travelForMonth(entries, settings, y, m) { return travelFor(entries, settings, monthScope(settings, y, m)); }
+export function travelFor(entries, settings, scope) {
   const p = payrollOf(settings);
   const days = new Set();
-  entries.forEach((e) => { if (inMonth(e, y, m) && isWork(e)) days.add(e.date); });
+  entries.forEach((e) => { if (inRange(e, scope) && isWork(e)) days.add(e.date); });
   if (p.travelMode === 'monthly') {
-    return { days: days.size, perDay: 0, total: Number(p.travelMonthly) || 0 };
+    const amount = Number(p.travelMonthly) || 0;
+    if (!scope.month) return { days: days.size, perDay: 0, total: 0, monthlyLeftOut: amount > 0 };
+    return { days: days.size, perDay: 0, total: amount };
   }
   if (p.travelMode === 'perDay') {
     const perDay = Number(p.travelPerDay) || 0;
@@ -297,9 +331,10 @@ export function yearlyByMonth(entries, settings, y) {
 
 // Averages for a month (work days only).
 export function averages(entries, settings, y, m) {
+  const scope = monthScope(settings, y, m);
   const dayHours = new Map();
   entries.forEach((e) => {
-    if (!inMonth(e, y, m) || !isWork(e)) return;
+    if (!inRange(e, scope) || !isWork(e)) return;
     dayHours.set(e.date, (dayHours.get(e.date) || 0) + decimalHours(workedMinutes(e)));
   });
   const days = dayHours.size;

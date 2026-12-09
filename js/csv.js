@@ -1,5 +1,5 @@
-// CSV export of a month's entries. UTF‑8 BOM so Hebrew opens correctly in Excel.
-import { MONTHS, TYPE_META, entryType, workedMinutes, fmtHours, decimalHours } from './util.js';
+// CSV export of a month's (or a date range's) entries. UTF‑8 BOM so Hebrew opens correctly in Excel.
+import { TYPE_META, entryType, workedMinutes, fmtHours, decimalHours } from './util.js';
 import { payrollOf, rateOf, entryPay, payFactor } from './finance.js';
 import { saveFile } from './platform.js';
 
@@ -8,7 +8,7 @@ function esc(v) {
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-export function exportCSV({ entries, settings, year, month }) {
+export function exportCSV({ entries, settings, fileTag }) {
   const p = payrollOf(settings);
   const sorted = [...entries].sort(
     (a, b) => a.date.localeCompare(b.date) || (a.start || '').localeCompare(b.start || '')
@@ -38,5 +38,5 @@ export function exportCSV({ entries, settings, year, month }) {
 
   const csv = '﻿' + [header.map(esc).join(','), ...rows].join('\r\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-  return saveFile({ blob, filename: `שעות-עבודה-${MONTHS[month]}-${year}.csv`, title: 'דוח שעות עבודה' });
+  return saveFile({ blob, filename: `שעות-עבודה-${fileTag}.csv`, title: 'דוח שעות עבודה' });
 }

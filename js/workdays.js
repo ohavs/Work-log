@@ -16,7 +16,7 @@
 // Holidays come from the device's own Hebrew calendar (Intl), not a list
 // someone has to keep updating: it's right for any year, past or future.
 
-import { toISO } from './util.js';
+import { toISO, parseDate, monthRange, monthEndDayOf } from './util.js';
 
 // Public holidays on which work is not done by law (חוק שעות עבודה ומנוחה /
 // פקודת סדרי השלטון והמשפט), as [Hebrew month, day, name]. Yom HaAtzmaut moves
@@ -100,27 +100,35 @@ export function dailyHourTargetOf(settings) {
   return 0;
 }
 
-// Everything about month (y, m)'s target: its work days, the holidays that
-// fell on what would have been a work day, the daily rate, and the total.
-// The monthly goal (settings.goalHours), when set, is a ceiling: a short
-// month asks for its real work days' worth, a long one never more than it.
-// With no monthly goal the month's own work days are the target.
-export function monthQuota(settings, y, m) {
+// The target for any stretch of dates { from, to } (inclusive): its work days,
+// the holidays that fell on what would have been a work day, the daily rate,
+// and the total. No monthly ceiling — that belongs to a month (below).
+export function rangeQuota(settings, r) {
   const daily = dailyHourTargetOf(settings);
   const off = offDaysOf(settings);
-  const days = new Date(y, m + 1, 0).getDate();
   let workdays = 0;
   const holidays = [];
-  for (let d = 1; d <= days; d++) {
-    const date = new Date(y, m, d, 12);
+  const end = parseDate(r.to);
+  for (let date = parseDate(r.from); date <= end; date.setDate(date.getDate() + 1)) {
     if (off.includes(date.getDay())) continue;
     const name = holidaysOff(settings) ? holidayName(date) : '';
     if (name) holidays.push({ date: toISO(date), name });
     else workdays++;
   }
-  const full = daily * workdays;
+  const hours = daily * workdays;
+  return { daily, workdays, holidays, hours, capped: false, ceiling: 0, factor: 1 };
+}
+
+// Everything about month (y, m)'s target — the pay month, so with a close on
+// the 25th it's the work days from the 26th to the 25th (see monthRange).
+// The monthly goal (settings.goalHours), when set, is a ceiling: a short
+// month asks for its real work days' worth, a long one never more than it.
+// With no monthly goal the month's own work days are the target.
+export function monthQuota(settings, y, m) {
+  const q = rangeQuota(settings, monthRange(y, m, monthEndDayOf(settings)));
+  const full = q.hours;
   const ceiling = Number(settings && settings.goalHours) || 0;
   const capped = ceiling > 0 && full > ceiling;
   // factor scales per-week goals so the weeks still add up to the month.
-  return { daily, workdays, holidays, hours: capped ? ceiling : full, capped, ceiling, factor: capped && full ? ceiling / full : 1 };
+  return { ...q, hours: capped ? ceiling : full, capped, ceiling, factor: capped && full ? ceiling / full : 1 };
 }

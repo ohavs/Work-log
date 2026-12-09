@@ -5,8 +5,8 @@ import { initIcons, svg } from './icons.js';
 import { initPickers, openTimePicker, openDatePicker, showConfirm, dismissTopOverlay, isOverlayOpen, setOverlayChangeHandler } from './pickers.js';
 import {
   DEFAULT_PAYROLL, payrollOf, payslip, pensionForMonth, grossForMonth,
-  yearlyByMonth, averages, vacationBalance, recreationAnnual, rateOf, travelForMonth, sickMonth,
-  entryPay, payFactor,
+  yearlyByMonth, averages, vacationBalance, recreationAnnual, rateOf,
+  entryPay, payFactor, grossFor, travelFor, sickFor, monthScope, rangeScope,
 } from './finance.js';
 import { uid } from './util.js';
 import { storage, setStorageDriver, migrateStorage, localDriver } from './storage.js';
@@ -18,17 +18,18 @@ import {
 import { plan, dueNotes, idFor, shiftAlarmIds } from './reminders.js';
 import {
   MONTHS, DOW, DOW_SHORT, TYPE_META, parseDate, toISO, todayISO,
-  workedMinutes, fmtHours, decimalHours, fmtMoney, inMonth,
+  workedMinutes, fmtHours, decimalHours, fmtMoney,
   entryType, isWork, weekStartISO, weekLabel,
   rawShiftMinutes, suggestedBreakMinutes, DEFAULT_AUTO_BREAK_MIN,
+  monthEndDayOf, monthRange, monthOf, inRange, daysInRange, dotDate,
 } from './util.js';
-import { isWorkday, dailyHourTargetOf, monthQuota } from './workdays.js';
+import { isWorkday, dailyHourTargetOf, monthQuota, rangeQuota } from './workdays.js';
 
 const $ = (id) => document.getElementById(id);
 // Bumped alongside sw.js's CACHE constant on every deploy-affecting change —
 // shown in Settings so it's possible to confirm exactly which build is
 // actually running on a device instead of guessing whether an update landed.
-const APP_VERSION = 'v96';
+const APP_VERSION = 'v97';
 const ACTIVE_KEY = 'wl_active';
 const AUTOCLOSE_KEY = 'wl_autoclose'; // id of an auto-closed shift awaiting user review
 const MIN_SHIFT_MS = 60000;   // shifts under a minute are treated as an accidental double-tap
@@ -40,6 +41,11 @@ function autoCloseMs() { return (Number(store.settings.shiftMaxHours) || 12) * 3
 const now = new Date();
 let viewYear = now.getFullYear();
 let viewMonth = now.getMonth();
+// The reports page can show any stretch of dates instead of a month:
+// { from, to } ISO, both included. null = the month (viewYear/viewMonth).
+// Per session — opening the app starts on the current month again.
+let viewRange = null;
+let rangeDraft = { from: '', to: '' }; // the range sheet's working copy
 let editingId = null;
 let formType = 'work';
 let moreOpen = false;
@@ -189,7 +195,7 @@ function autoCloseActive(active) {
     }
     setActive(null);
     setAutoCloseId(created.id);
-    viewYear = startD.getFullYear(); viewMonth = startD.getMonth();
+    focusDate(startD);
     showLocalNotification('המשמרת נסגרה אוטומטית', 'עברו 12 שעות — סגרנו את המשמרת. שכחת יציאה? הקש לתיקון', 'wl-autoclose');
     renderMonth(); renderAll(); renderMore(); renderHero();
     toast('משמרת ארוכה נסגרה אוטומטית אחרי 12 שעות · בדקו אותה');
@@ -280,7 +286,7 @@ function punch() {
       return;
     }
     lastCreatedId = created.id;
-    viewYear = startD.getFullYear(); viewMonth = startD.getMonth();
+    focusDate(startD);
     setActive(null);
     haptic('medium'); // clocking in and out should feel physical on a phone
     renderMonth(); renderHero();
@@ -306,10 +312,66 @@ function openStartEdit() {
 }
 
 // ------------------------------------------------------------------ month + stats
+// What the reports page covers: one pay month — which, when the employer
+// closes the month on the 25th, is the 26th to the 25th (settings.monthEndDay,
+// see monthRange) — or a range of dates the user picked. The "עוד" page is
+// always the month.
+function endDay() { return monthEndDayOf(store.settings); }
+function viewScope() { return viewRange ? rangeScope(store.settings, viewRange.from, viewRange.to) : monthScope(store.settings, viewYear, viewMonth); }
+// Bring a date on screen: the month view moves to the pay month it's paid in,
+// and a range that doesn't hold it gives way to that month.
+function focusDate(date) {
+  const iso = typeof date === 'string' ? date : toISO(date);
+  if (viewRange && (iso < viewRange.from || iso > viewRange.to)) viewRange = null;
+  ({ y: viewYear, m: viewMonth } = monthOf(parseDate(iso), endDay()));
+}
+// The month whose pay today's work goes into — on the 27th, with a close on
+// the 25th, that's already next month.
+function focusToday() { ({ y: viewYear, m: viewMonth } = monthOf(new Date(), endDay())); }
+// The view follows the closing day: when it changes (here, or from another
+// device), the page re-centres on the month today belongs to.
+let knownEndDay = null;
+function syncEndDay() {
+  const d = endDay();
+  if (d === knownEndDay) return;
+  knownEndDay = d;
+  focusToday();
+  renderMonth();
+}
+const dayCount = (n) => (n === 1 ? 'יום אחד' : `${n} ימים`);
+// "1.12 – 15.12" — the year only where it isn't this year's, or the range spans two.
+function rangeTitle(r) {
+  const cy = String(new Date().getFullYear());
+  const yr = r.from.slice(0, 4) !== r.to.slice(0, 4) || r.from.slice(0, 4) !== cy;
+  return r.from === r.to ? dotDate(r.from, yr) : `${dotDate(r.from, yr)} – ${dotDate(r.to, yr)}`;
+}
+// The month's dates under its name, when they aren't simply the 1st to the last.
+function monthSubline() {
+  if (!endDay()) return '';
+  const r = monthRange(viewYear, viewMonth, endDay());
+  return `${dotDate(r.from)} – ${dotDate(r.to)}`;
+}
 function renderMonth() {
   const t = `${MONTHS[viewMonth]} ${viewYear}`;
-  $('monthName').textContent = t;
+  const sub = monthSubline();
+  const setSub = (el, text) => { if (el) { el.textContent = text; el.hidden = !text; } };
+  if (viewRange) {
+    $('monthName').textContent = rangeTitle(viewRange);
+    setSub($('monthSub'), `טווח · ${dayCount(daysInRange(viewRange))}`);
+  } else {
+    $('monthName').textContent = t;
+    setSub($('monthSub'), sub);
+  }
+  const rb = $('rangeBtn');
+  if (rb) {
+    rb.classList.toggle('on', !!viewRange);
+    rb.innerHTML = svg(viewRange ? 'x' : 'calendar');
+    rb.setAttribute('aria-label', viewRange ? 'חזרה לתצוגה חודשית' : 'טווח תאריכים');
+  }
+  $('prevMonth').setAttribute('aria-label', viewRange ? 'הטווח הקודם' : 'החודש הקודם');
+  $('nextMonth').setAttribute('aria-label', viewRange ? 'הטווח הבא' : 'החודש הבא');
   const mo = $('moMonthName'); if (mo) mo.textContent = t;
+  setSub($('moMonthSub'), sub);
 }
 function shiftMonth(delta) {
   if (selectMode) exitSelectMode(); // don't carry a stale selection across months
@@ -318,8 +380,30 @@ function shiftMonth(delta) {
   if (viewMonth > 11) { viewMonth = 0; viewYear++; }
   renderMonth(); renderAll(); renderMore();
 }
+// The arrows step a range by itself: whole calendar months by months (so
+// "November" steps to "December", not 30 days on), anything else by its length.
+function shiftRange(delta) {
+  if (selectMode) exitSelectMode();
+  const f = parseDate(viewRange.from), t = parseDate(viewRange.to);
+  const lastOfTo = new Date(t.getFullYear(), t.getMonth() + 1, 0, 12).getDate();
+  if (f.getDate() === 1 && t.getDate() === lastOfTo) {
+    const months = (t.getFullYear() - f.getFullYear()) * 12 + t.getMonth() - f.getMonth() + 1;
+    const nf = new Date(f.getFullYear(), f.getMonth() + delta * months, 1, 12);
+    viewRange = { from: toISO(nf), to: toISO(new Date(nf.getFullYear(), nf.getMonth() + months, 0, 12)) };
+  } else {
+    const n = daysInRange(viewRange) * delta;
+    const nf = new Date(f); nf.setDate(f.getDate() + n);
+    const nt = new Date(t); nt.setDate(t.getDate() + n);
+    viewRange = { from: toISO(nf), to: toISO(nt) };
+  }
+  renderMonth(); renderAll();
+}
+function shiftReports(delta) { if (viewRange) shiftRange(delta); else shiftMonth(delta); }
 function jobFilteredEntries() { return jobFilter ? store.entries.filter((e) => (e.jobId || '') === jobFilter) : store.entries; }
-function monthEntries() { return jobFilteredEntries().filter((e) => inMonth(e, viewYear, viewMonth)).sort((a, b) => b.date.localeCompare(a.date) || (b.start || '').localeCompare(a.start || '')); }
+// The reports page's entries: the month's, or the picked range's.
+function scopeEntries() { const sc = viewScope(); return jobFilteredEntries().filter((e) => inRange(e, sc)).sort((a, b) => b.date.localeCompare(a.date) || (b.start || '').localeCompare(a.start || '')); }
+// "בדצמבר" / "בטווח הזה" — for the report's sentences.
+function scopeIn() { return viewRange ? 'בטווח הזה' : `ב${MONTHS[viewMonth]}`; }
 function effRate(e) { return rateOf(e, store.settings); }
 function jobsList() { return Array.isArray(store.settings.jobs) ? store.settings.jobs : []; }
 function jobName(id) { const j = jobsList().find((x) => x.id === id); return j ? j.name : ''; }
@@ -346,17 +430,17 @@ function fmtDiff(mins) { return `<bdi dir="ltr">${mins < 0 ? '−' : '+'}${fmtHo
 function dailyHourTarget() { return dailyHourTargetOf(store.settings); }
 function isScheduledWorkday(date) { return isWorkday(date, store.settings); }
 
-// Groups `entries` (already scoped to one month, e.g. via monthEntries()) by
+// Groups `entries` (already scoped, via scopeEntries()) by
 // ISO week and compares each week's actual hours to what was expected —
-// counting only the week's *scheduled workdays* that fall inside `y`/`m`,
+// counting only the week's *scheduled workdays* that fall inside the scope `sc`,
 // each judged at the real daily rate (see dailyHourTarget). Summing every
 // week's diffMins this way is mathematically identical to comparing the
 // month's total hours against one combined monthly target — no separate
 // monthly-only calculation needed, and no boundary-week distortion.
-function weeklyGoalBreakdown(entries, y, m) {
+function weeklyGoalBreakdown(entries, sc) {
   // Under a monthly ceiling, every week's goal shrinks by the same share,
   // so the weeks still add up to the month's target.
-  const daily = dailyHourTarget() * monthQuota(store.settings, y, m).factor;
+  const daily = dailyHourTarget() * (sc.month ? monthQuota(store.settings, sc.y, sc.m).factor : 1);
   const weeks = new Map();
   const weekDays = new Map();
   const excused = new Map(); // week → vacation/sick dates on work days
@@ -380,7 +464,8 @@ function weeklyGoalBreakdown(entries, y, m) {
     const start = parseDate(wk);
     for (let i = 0; i < 7; i++) {
       const d = new Date(start); d.setDate(start.getDate() + i);
-      if (d.getFullYear() !== y || d.getMonth() !== m) { outsideMonth = true; continue; }
+      const iso = toISO(d);
+      if (iso < sc.from || iso > sc.to) { outsideMonth = true; continue; }
       if (isScheduledWorkday(d)) scheduledDaysInMonth++;
     }
     const hasGoal = daily > 0;
@@ -401,10 +486,10 @@ function weeklyGoalBreakdown(entries, y, m) {
 // then one of three tabs — the month at a glance, week by week, and days off.
 const REPORT_TABS = ['overview', 'weeks', 'absence'];
 function reportTab() { return REPORT_TABS.includes(uiPrefs.reportTab) ? uiPrefs.reportTab : 'overview'; }
-function setReportTab(t) { if (!REPORT_TABS.includes(t)) return; setUiPref('reportTab', t); renderReport(monthEntries()); }
+function setReportTab(t) { if (!REPORT_TABS.includes(t)) return; setUiPref('reportTab', t); renderReport(scopeEntries()); }
 
 // The month's numbers, computed once for the headline and every tab. Pay
-// comes from grossForMonth()/travelForMonth() — the same source as the
+// comes from grossFor()/travelFor() — the same source as the
 // payslip on the "עוד" page — so the two can never disagree.
 function monthFacts(entries) {
   let totalMin = 0;
@@ -416,11 +501,15 @@ function monthFacts(entries) {
     totalMin += workedMinutes(e); workDays.add(e.date);
   });
   const s = store.settings;
-  const g = grossForMonth(entries, s, viewYear, viewMonth);
-  const travel = travelForMonth(entries, s, viewYear, viewMonth).total;
+  const sc = viewScope();
+  const g = grossFor(entries, s, sc);
+  const tr = travelFor(entries, s, sc);
+  const travel = tr.total;
   const totalPay = g.gross + travel;
-  const anyRate = (Number(s.rate) || 0) > 0 || entries.some((e) => e.rate) || travel > 0 || totalPay > 0;
-  return { totalMin, workDays: workDays.size, vacDays: vac.size, sickDays: sick.size, g, travel, totalPay, anyRate };
+  // A fixed salary over part of a month has no honest sum (g.estimable) —
+  // the hours still show, the pay doesn't.
+  const anyRate = g.estimable && ((Number(s.rate) || 0) > 0 || entries.some((e) => e.rate) || travel > 0 || totalPay > 0);
+  return { sc, totalMin, workDays: workDays.size, vacDays: vac.size, sickDays: sick.size, g, travel, travelLeftOut: !!tr.monthlyLeftOut, totalPay, anyRate };
 }
 
 function renderStats(f) {
@@ -473,16 +562,18 @@ function goalBlock(title, caption, doneMin, goalMin) {
 }
 
 function reportOverview(entries, f) {
-  if (!entries.length) return `<p class="rp-empty">אין עדיין רישומים ב${MONTHS[viewMonth]}.</p>`;
+  if (!entries.length) return `<p class="rp-empty">אין עדיין רישומים ${scopeIn()}.</p>`;
   const s = store.settings, cur = s.currency;
   const parts = [];
+  const sc = f.sc;
 
   // goals
   const goalW = Number(s.goalWeekHours) || 0;
   const today = new Date();
-  const isCurrent = viewYear === today.getFullYear() && viewMonth === today.getMonth();
+  const tISO = toISO(today);
+  const isCurrent = !viewRange && tISO >= sc.from && tISO <= sc.to;
   const goals = [];
-  const q = monthQuota(s, viewYear, viewMonth);
+  const q = sc.month ? monthQuota(s, sc.y, sc.m) : rangeQuota(s, sc);
   let holidayNote = '';
   if (q.daily > 0) {
     // Vacation and sick days are excused, not missing: each one on a work day
@@ -490,7 +581,7 @@ function reportOverview(entries, f) {
     const excused = new Set(entries.filter((e) => !isWork(e) && isScheduledWorkday(parseDate(e.date))).map((e) => e.date)).size;
     const goalMin = Math.max(0, Math.round((q.hours - excused * q.daily * q.factor) * 60));
     const cap = `${q.workdays} ימי עבודה${q.capped ? ` · תקרה ${q.ceiling}` : ''}${excused ? ` · ${excused} חופשה/מחלה` : ''}`;
-    goals.push(goalBlock('יעד חודשי', cap, f.totalMin, goalMin));
+    goals.push(goalBlock(sc.month ? 'יעד חודשי' : 'יעד לטווח', cap, f.totalMin, goalMin));
     if (q.holidays.length) holidayNote = `<p class="rp-note">לא נספרים ביעד: ${q.holidays.map((h) => `${h.name} (${fmtDateShort(h.date)})`).join(', ')}.</p>`;
   }
   if (goalW > 0 && isCurrent) {
@@ -506,6 +597,20 @@ function reportOverview(entries, f) {
   const pill = (n, label, cls) => `<div class="rp-day ${cls}${n ? '' : ' zero'}"><b>${n}</b><span>${label}</span></div>`;
   parts.push(`<div class="rp-days">${pill(f.workDays, 'עבודה', 'work')}${pill(f.vacDays, 'חופשה', 'vac')}${pill(f.sickDays, 'מחלה', 'sick')}</div>`);
 
+  // hours breakdown — the lines to hold against the payslip
+  const p = payrollOf(s);
+  const hrs = [];
+  const h = (dec) => `${hoursLbl(dec)} ש׳`;
+  hrs.push(rpRow('שעות עבודה', `${fmtHours(f.totalMin)} ש׳`));
+  if (f.g.premiumHours) hrs.push(rpRow('מתוכן ב‑200%', h(f.g.premiumHours)));
+  if (p.overtime && p.payMode !== 'global') {
+    if (f.g.ot125) hrs.push(rpRow('מתוכן נוספות 125%', h(f.g.ot125)));
+    if (f.g.ot150) hrs.push(rpRow('מתוכן נוספות 150%', h(f.g.ot150)));
+  }
+  if (f.g.sick.count) hrs.push(rpRow(`שעות מחלה מזוכות (${dayCount(f.g.sick.count)})`, h(f.g.sick.fullHours)));
+  if (f.workDays > 1) hrs.push(rpRow('ממוצע ליום עבודה', `${fmtHours(Math.round(f.totalMin / f.workDays))} ש׳`));
+  parts.push(`<div class="rp-list"><div class="rp-list-title">פירוט שעות</div>${hrs.join('')}</div>`);
+
   // pay breakdown — where the month's money comes from
   if (f.anyRate) {
     const global = payrollOf(s).payMode === 'global';
@@ -517,14 +622,17 @@ function reportOverview(entries, f) {
     if (sickPay) pay.push(rpRow('דמי מחלה', `<bdi dir="ltr">+${fmtMoney(sickPay, cur)}</bdi>`, 'plus'));
     if (f.travel) pay.push(rpRow('נסיעות', `<bdi dir="ltr">+${fmtMoney(f.travel, cur)}</bdi>`, 'plus'));
     pay.push(rpRow('סה״כ ברוטו', fmtMoney(f.totalPay, cur), 'total'));
-    parts.push(`<div class="rp-list"><div class="rp-list-title">שכר החודש</div>${pay.join('')}</div>`);
+    parts.push(`<div class="rp-list"><div class="rp-list-title">${sc.month ? 'שכר החודש' : 'שכר בטווח'}</div>${pay.join('')}</div>`);
+    if (f.travelLeftOut) parts.push(`<p class="rp-note">נסיעות בסכום חודשי קבוע נכללות רק בחודש שכר שלם, ולכן לא בטווח הזה.</p>`);
+  } else if (!f.g.estimable) {
+    parts.push(`<p class="rp-note">משכורת גלובלית מחושבת לחודש שכר שלם — בטווח חלקי מוצגות השעות בלבד.</p>`);
   }
   return parts.join('');
 }
 
 function reportWeeks(entries) {
-  const rows = weeklyGoalBreakdown(entries, viewYear, viewMonth);
-  if (!rows.length) return `<p class="rp-empty">אין עדיין שעות עבודה ב${MONTHS[viewMonth]}.</p>`;
+  const rows = weeklyGoalBreakdown(entries, viewScope());
+  if (!rows.length) return `<p class="rp-empty">אין עדיין שעות עבודה ${scopeIn()}.</p>`;
   const hasGoal = rows.some((r) => r.hasGoal);
   const scale = Math.max(1, ...rows.map((r) => Math.max(r.mins, r.goalMins)));
   const html = rows.map((r) => {
@@ -542,7 +650,7 @@ function reportWeeks(entries) {
   if (hasGoal) {
     const total = rows.reduce((acc, r) => acc + r.diffMins, 0);
     foot = `<div class="rp-list">${rpRow('סה״כ מול היעד', `<span class="${total >= 0 ? 'pos' : 'neg'}">${fmtDiff(total)} ש׳</span>`, 'total')}</div>
-      <p class="rp-note">שבוע ש"חלקי" — רק הימים שלו שבתוך ${MONTHS[viewMonth]} נספרים ביעד.</p>`;
+      <p class="rp-note">שבוע ש"חלקי" — רק הימים שלו ש${viewRange ? 'בתוך הטווח' : `בתוך ${MONTHS[viewMonth]}`} נספרים ביעד.</p>`;
   } else {
     foot = `<p class="rp-note">הגדירו יעד שבועי בהגדרות כדי לראות לכל שבוע אם עמדתם ביעד.</p>`;
   }
@@ -551,23 +659,25 @@ function reportWeeks(entries) {
 
 function reportAbsence(entries) {
   const s = store.settings;
-  // sickMonth needs every entry, not the month's: an illness that began last
+  // sickFor needs every entry, not the month's: an illness that began last
   // month carries its day count into this one.
-  const sick = sickMonth(store.entries, s, viewYear, viewMonth);
+  const sc = viewScope();
+  const sick = sickFor(store.entries, s, sc);
   const vacDays = entries.filter((e) => entryType(e) === 'vacation').length;
-  const vb = vacationBalance(store.entries, s, viewYear);
+  const vb = vacationBalance(store.entries, s, viewRange ? Number(sc.to.slice(0, 4)) : viewYear);
+  const inScope = viewRange ? 'ימים בטווח' : 'ימים החודש';
   const anyRate = (Number(s.rate) || 0) > 0 || sick.pay > 0;
 
   const vacTile = `<div class="ab-tile vac">
     <div class="ab-head">${svg('vacation')}<span>חופשה</span></div>
-    <div class="ab-big"><b>${vacDays}</b><span>ימים החודש</span></div>
+    <div class="ab-big"><b>${vacDays}</b><span>${inScope}</span></div>
     <div class="ab-line"><span>השנה</span><b>${vb.entitled ? `${vb.used} מתוך ${vb.entitled}` : vb.used}</b></div>
     ${vb.entitled ? `<div class="ab-line"><span>יתרה</span><b class="pos">${vb.remaining}</b></div>` : ''}
     <button type="button" class="ab-add" id="markVacBtn">+ סימון חופשה</button>
   </div>`;
   const sickTile = `<div class="ab-tile sick">
     <div class="ab-head">${svg('sick')}<span>מחלה</span></div>
-    <div class="ab-big"><b>${sick.count}</b><span>ימים החודש</span></div>
+    <div class="ab-big"><b>${sick.count}</b><span>${inScope}</span></div>
     <div class="ab-line"><span>השנה</span><b>${vb.sick}</b></div>
     ${sick.count && anyRate ? `<div class="ab-line"><span>דמי מחלה</span><b>${fmtMoney(sick.pay, s.currency)}</b></div>` : ''}
     <button type="button" class="ab-add" id="markSickBtn">+ סימון מחלה</button>
@@ -575,7 +685,7 @@ function reportAbsence(entries) {
 
   let list = '';
   if (sick.count) {
-    list = `<div class="rp-list"><div class="rp-list-title">ימי המחלה ב${MONTHS[viewMonth]}</div>${sick.days.map((d) => {
+    list = `<div class="rp-list"><div class="rp-list-title">ימי המחלה ${scopeIn()}</div>${sick.days.map((d) => {
       const dt = parseDate(d.date);
       const pct = d.factor === 0 ? 'ללא תשלום' : `${d.factor * 100}%`;
       return `<div class="sick-day"><span class="sick-date">${dt.getDate()} ב${MONTHS[dt.getMonth()]}</span><span class="sick-nth">יום ${d.dayInEpisode} למחלה</span><span class="sick-pct" data-f="${d.factor}">${pct}</span></div>`;
@@ -752,7 +862,7 @@ function toggleEntryExpand(id) {
   }
 }
 
-function renderAll() { const e = monthEntries(); renderReport(e); renderEntries(e); }
+function renderAll() { const e = scopeEntries(); renderReport(e); renderEntries(e); }
 
 // ------------------------------------------------------------------ bulk selection / delete
 function updateSelectBar() {
@@ -770,7 +880,7 @@ function toggleEntrySelection(id) {
   renderAll(); updateSelectBar();
 }
 function toggleDaySelection(date) {
-  const ids = monthEntries().filter((e) => e.date === date).map((e) => e.id);
+  const ids = scopeEntries().filter((e) => e.date === date).map((e) => e.id);
   const allSelected = ids.length > 0 && ids.every((id) => selectedIds.has(id));
   ids.forEach((id) => { if (allSelected) selectedIds.delete(id); else selectedIds.add(id); });
   renderAll(); updateSelectBar();
@@ -803,7 +913,7 @@ const SHEET_GUARDS = {
   catSheet: { isDirty: isCatDirty, tryClose: tryCloseCat },
 };
 // Read-only / action sheets: nothing can be lost, so they close directly.
-const DIRECT_CLOSE_SHEETS = ['exportSheet', 'noteViewSheet', 'catManageSheet', 'vacQuickSheet'];
+const DIRECT_CLOSE_SHEETS = ['exportSheet', 'noteViewSheet', 'catManageSheet', 'vacQuickSheet', 'rangeSheet'];
 
 // Open sheets form a back stack so a back gesture closes the top one instead
 // of leaving the app — the difference between a web page and an app, and the
@@ -1059,8 +1169,8 @@ function submitEntry(ev) {
     if (!c) { toast('כבר יש 2 משמרות רשומות בתאריך זה — לא ניתן להוסיף עוד. ערכו/מחקו רישום קיים.'); return; }
     lastCreatedId = c.id; toast('הרישום נוסף');
   }
-  const d = parseDate(date); viewYear = d.getFullYear(); viewMonth = d.getMonth();
-  renderMonth();
+  focusDate(date);
+  renderMonth(); renderAll(); renderMore();
   formSnapshot = serializeForm(); // mark clean so no unsaved prompt
   closeSheet($('entrySheet'));
 }
@@ -1132,7 +1242,21 @@ let settingsFormSnapshot = '';
 // reminder-time already save immediately on change, so closing the sheet never
 // loses them.
 function serializeSettingsForm() {
-  return JSON.stringify({ n: $('sName').value, r: $('sRate').value, g: $('sGoal').value, gw: $('sGoalWeek').value, sr: $('sShiftRemind').value, sm: $('sShiftMax').value, ab: $('sAutoBreak').value, od: [...offDaysPick].sort(), ho: $('sHolidaysOff').checked });
+  return JSON.stringify({ n: $('sName').value, r: $('sRate').value, g: $('sGoal').value, gw: $('sGoalWeek').value, sr: $('sShiftRemind').value, sm: $('sShiftMax').value, ab: $('sAutoBreak').value, od: [...offDaysPick].sort(), ho: $('sHolidaysOff').checked, me: monthEndFromForm() });
+}
+// Pay month: closes at the end of the calendar month, or on a fixed day
+// (the stepper, 1–28). 25 is offered first — it's the common close.
+let monthEndMode = 'cal'; // 'cal' | 'day'
+function monthEndFromForm() { return monthEndMode === 'day' ? Number($('sMonthEnd').value) || 25 : 0; }
+function renderMonthEnd() {
+  $('sMonthMode').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.mode === monthEndMode));
+  $('sMonthEndRow').hidden = monthEndMode !== 'day';
+  const d = monthEndFromForm();
+  const { y, m } = monthOf(new Date(), d);
+  const r = monthRange(y, m, d);
+  $('sMonthNote').textContent = d
+    ? `כך ${MONTHS[m]} הוא ${dotDate(r.from)} – ${dotDate(r.to)}: מה־${d + 1} השעות עוברות לחודש הבא, כמו בתלוש — בדוחות, בשכר, ביעד ובייצוא.`
+    : 'כל חודש נספר מה־1 ועד סופו. אם במקום העבודה החודש נסגר ביום קבוע (למשל ב־25), בחרו "נסגר ביום קבוע".';
 }
 function isSettingsDirty() { return serializeSettingsForm() !== settingsFormSnapshot; }
 // The "שכחתי לצאת" hours are edited with a −/+ stepper, backed by a hidden
@@ -1157,6 +1281,9 @@ function openSettings() {
   offDaysPick = Array.isArray(s.offDays) ? [...s.offDays] : [];
   renderOffDaysChips();
   $('sHolidaysOff').checked = s.holidaysOff !== false;
+  monthEndMode = monthEndDayOf(s) ? 'day' : 'cal';
+  setStepper('sMonthEnd', monthEndDayOf(s) || 25);
+  renderMonthEnd();
   renderPaletteRow();
   renderJobsList();
   renderSyncStatus();
@@ -1328,6 +1455,7 @@ function submitSettings(ev) {
     goalHours: Number($('sGoal').value) || 0, goalWeekHours: Number($('sGoalWeek').value) || 0,
     reminder: $('sReminder').checked, reminderTime: reminderPick,
     offDays: [...offDaysPick].sort(), holidaysOff: $('sHolidaysOff').checked,
+    monthEndDay: monthEndFromForm(),
     autoBreakMin: Math.min(120, Math.max(0, Math.round(Number($('sAutoBreak').value)) || 0)),
     ...shiftHoursFromForm(),
   });
@@ -1572,16 +1700,27 @@ async function deleteAccountFlow() {
 }
 
 // ------------------------------------------------------------------ export
-function openExport() { if (!monthEntries().length) { toast('אין רישומים לייצוא בחודש זה'); return; } openSheet($('exportSheet')); }
+function openExport() { if (!scopeEntries().length) { toast(viewRange ? 'אין רישומים לייצוא בטווח הזה' : 'אין רישומים לייצוא בחודש זה'); return; } openSheet($('exportSheet')); }
+// What an export covers, in its title and file name, and its pay total —
+// the same scope and calculation the reports page shows.
+function exportArgs() {
+  const entries = scopeEntries(), s = store.settings, sc = viewScope();
+  const g = grossFor(entries, s, sc);
+  const totalPay = g.estimable ? g.gross + travelFor(entries, s, sc).total : null;
+  const label = viewRange ? `${dotDate(sc.from, true)} – ${dotDate(sc.to, true)}`
+    : `${MONTHS[viewMonth]} ${viewYear}${endDay() ? ` · ${dotDate(sc.from)}–${dotDate(sc.to)}` : ''}`;
+  const fileTag = viewRange ? `${sc.from}_${sc.to}` : `${MONTHS[viewMonth]}-${viewYear}`;
+  return { entries, settings: s, label, fileTag, totalPay };
+}
 async function runExportPdf() {
   closeSheet($('exportSheet'));
   toast('מכין PDF…');
   try {
-    const res = await exportPDF({ entries: monthEntries(), settings: store.settings, year: viewYear, month: viewMonth });
+    const res = await exportPDF(exportArgs());
     toast(res.method === 'file' ? 'קובץ ה‑PDF הורד' : 'בחרו "שמירה כ‑PDF" בחלון ההדפסה');
   } catch (e) { console.error(e); toast('שגיאה בייצוא ה‑PDF'); }
 }
-function runExportCsv() { closeSheet($('exportSheet')); try { exportCSV({ entries: monthEntries(), settings: store.settings, year: viewYear, month: viewMonth }); toast('קובץ ה‑CSV הורד'); } catch (e) { console.error(e); toast('שגיאה בייצוא ה‑CSV'); } }
+function runExportCsv() { closeSheet($('exportSheet')); try { exportCSV(exportArgs()); toast('קובץ ה‑CSV הורד'); } catch (e) { console.error(e); toast('שגיאה בייצוא ה‑CSV'); } }
 
 // ------------------------------------------------------------------ full backup file
 // A complete, human-readable snapshot of everything the app stores. Cloud sync
@@ -1846,6 +1985,66 @@ function submitPayroll(ev) {
   toast('הגדרות השכר נשמרו');
 }
 
+// ------------------------------------------------------------------ date range (reports)
+// Any stretch of dates, summed like a month: hours, days, pay, weeks, days
+// off, the entries themselves, and the exports. Ready-made ranges cover the
+// usual questions — including the calendar month, to set beside a pay month
+// that closes on the 25th.
+function rangePresets() {
+  const t = new Date(); t.setHours(12, 0, 0, 0);
+  const add = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+  const wk = parseDate(weekStartISO(t));
+  const calFrom = new Date(t.getFullYear(), t.getMonth(), 1, 12), calTo = new Date(t.getFullYear(), t.getMonth() + 1, 0, 12);
+  const prevFrom = new Date(t.getFullYear(), t.getMonth() - 1, 1, 12), prevTo = new Date(t.getFullYear(), t.getMonth(), 0, 12);
+  return [
+    { label: 'השבוע', from: toISO(wk), to: toISO(add(wk, 6)) },
+    { label: 'שבוע שעבר', from: toISO(add(wk, -7)), to: toISO(add(wk, -1)) },
+    { label: `${MONTHS[calFrom.getMonth()]} (1–${calTo.getDate()})`, from: toISO(calFrom), to: toISO(calTo) },
+    { label: `${MONTHS[prevFrom.getMonth()]} (1–${prevTo.getDate()})`, from: toISO(prevFrom), to: toISO(prevTo) },
+    { label: '30 הימים האחרונים', from: toISO(add(t, -29)), to: toISO(t) },
+    { label: `מתחילת ${t.getFullYear()}`, from: `${t.getFullYear()}-01-01`, to: toISO(t) },
+  ];
+}
+function fmtDateLong(iso) { const d = parseDate(iso); return `${d.getDate()} ב${MONTHS[d.getMonth()]} ${d.getFullYear()}`; }
+function renderRangeSheet() {
+  const { from, to } = rangeDraft;
+  $('rangePresets').innerHTML = rangePresets().map((p) =>
+    `<button type="button" class="${p.from === from && p.to === to ? 'on' : ''}" data-from="${p.from}" data-to="${p.to}">${p.label}</button>`).join('');
+  $('rangeFromText').textContent = fmtDateLong(from);
+  $('rangeToText').textContent = fmtDateLong(to);
+  // A live preview, so the range can be judged before it's opened.
+  const r = { from, to };
+  const list = jobFilteredEntries().filter((e) => inRange(e, r));
+  const mins = list.reduce((acc, e) => acc + workedMinutes(e), 0);
+  $('rangePrevHours').textContent = `${fmtHours(mins)} שעות`;
+  $('rangePrevDays').textContent = `${dayCount(daysInRange(r))} · ${list.length === 1 ? 'רישום אחד' : `${list.length} רישומים`}`;
+  $('rangeClear').hidden = !viewRange;
+}
+function openRangeSheet() {
+  const sc = viewScope();
+  rangeDraft = { from: sc.from, to: sc.to };
+  renderRangeSheet();
+  openSheet($('rangeSheet'));
+}
+function setRangeDraft(from, to) {
+  if (from > to) [from, to] = [to, from];
+  rangeDraft = { from, to };
+  renderRangeSheet();
+}
+function submitRange(ev) {
+  ev.preventDefault();
+  if (selectMode) exitSelectMode();
+  viewRange = { ...rangeDraft };
+  closeSheet($('rangeSheet'));
+  renderMonth(); renderAll();
+}
+function exitRange() {
+  if (selectMode) exitSelectMode();
+  viewRange = null;
+  closeSheet($('rangeSheet'));
+  renderMonth(); renderAll();
+}
+
 // ------------------------------------------------------------------ quick vacation-days entry
 let vqDate = todayISO();
 // The quick-add sheet serves both vacation and sick days — identical except
@@ -1899,7 +2098,7 @@ function submitVacQuick(ev) {
   if (!toAdd.length) { toast('כל הימים שנבחרו כבר קיימים ברישום'); return; }
   const created = store.addEntries(toAdd);
   const skipped = dates.length - toAdd.length;
-  const d0 = parseDate(dates[0]); viewYear = d0.getFullYear(); viewMonth = d0.getMonth();
+  focusDate(dates[0]);
   closeSheet($('vacQuickSheet'));
   renderMonth(); renderAll(); renderMore();
   toast(skipped ? `נוספו ${created.length} ${noun} (${skipped} דולגו — כבר קיים רישום)` : `נוספו ${created.length} ${noun}`);
@@ -2384,13 +2583,30 @@ function bind() {
   $('punchBtn').onclick = punch;
   $('editStart').onclick = openStartEdit;
 
-  $('prevMonth').onclick = () => shiftMonth(-1);
-  $('nextMonth').onclick = () => shiftMonth(1);
-  // tapping the month name opens the calendar to jump to any month
-  $('monthLabel').onclick = () => openDatePicker({
+  $('prevMonth').onclick = () => shiftReports(-1);
+  $('nextMonth').onclick = () => shiftReports(1);
+  // tapping the month name opens the calendar to jump to any month; on a
+  // range, it opens the range to change it
+  $('monthLabel').onclick = () => (viewRange ? openRangeSheet() : openDatePicker({
     title: 'מעבר לחודש',
     valueISO: `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-01`,
     onConfirm: (iso) => { const d = parseDate(iso); viewYear = d.getFullYear(); viewMonth = d.getMonth(); renderMonth(); renderAll(); },
+  }));
+  // date range: the calendar chip opens it; on a range, the same chip (now ✕) closes it
+  $('rangeBtn').onclick = () => (viewRange ? exitRange() : openRangeSheet());
+  $('closeRange').onclick = () => closeSheet($('rangeSheet'));
+  $('rangeForm').onsubmit = submitRange;
+  $('rangeClear').onclick = exitRange;
+  $('rangePresets').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-from]'); if (b) setRangeDraft(b.dataset.from, b.dataset.to);
+  });
+  $('rangeFromBtn').onclick = () => openDatePicker({
+    title: 'מתאריך', valueISO: rangeDraft.from,
+    onConfirm: (iso) => setRangeDraft(iso, iso > rangeDraft.to ? iso : rangeDraft.to),
+  });
+  $('rangeToBtn').onclick = () => openDatePicker({
+    title: 'עד תאריך', valueISO: rangeDraft.to,
+    onConfirm: (iso) => setRangeDraft(iso < rangeDraft.from ? iso : rangeDraft.from, iso),
   });
 
   // bottom-nav tabs
@@ -2636,6 +2852,12 @@ function bind() {
     setStepper(id, v);
     if (id === 'sShiftRemind' && v >= Number($('sShiftMax').value)) setStepper('sShiftMax', Math.min(24, v + 1));
     if (id === 'sShiftMax' && v <= Number($('sShiftRemind').value)) setStepper('sShiftRemind', Math.max(1, v - 1));
+    if (id === 'sMonthEnd') renderMonthEnd();
+  });
+  $('sMonthMode').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-mode]'); if (!b) return;
+    monthEndMode = b.dataset.mode;
+    renderMonthEnd();
   });
   $('reminderDismiss').onclick = () => { reminderDismissedFor = todayISO(); $('reminderBanner').hidden = true; };
   $('reminderBanner').addEventListener('click', (e) => { if (e.target.id !== 'reminderDismiss') openEntry(null); });
@@ -2776,11 +2998,11 @@ async function main() {
   bind();
   await initStorage();
   const av = $('appVersion'); if (av) av.textContent = `גרסה ${APP_VERSION}`;
-  store.onChange(() => { applyTheme(); renderHero(); renderJobFilter(); updateEntryLayoutToggle(); renderAll(); renderMore(); renderNotes(); renderSyncStatus(); updateAccountUI(); refreshReminder(); rescheduleNative(); });
+  store.onChange(() => { syncEndDay(); applyTheme(); renderHero(); renderJobFilter(); updateEntryLayoutToggle(); renderAll(); renderMore(); renderNotes(); renderSyncStatus(); updateAccountUI(); refreshReminder(); rescheduleNative(); });
   // Both reads must finish before the first paint: the hero renders from the
   // open shift, and the auto-close banner from its flag.
   await Promise.all([loadLocalUiState(), store.init()]);
-  applyTheme(); renderMonth(); renderHero(); renderJobFilter(); updateEntryLayoutToggle(); renderAll(); updateAccountUI();
+  syncEndDay(); applyTheme(); renderMonth(); renderHero(); renderJobFilter(); updateEntryLayoutToggle(); renderAll(); updateAccountUI();
   startReminderLoop();
   initBackHandling();
   // No service worker in the native shell — the assets ship inside the APK,

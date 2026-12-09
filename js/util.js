@@ -105,6 +105,44 @@ export function inMonth(entry, year, month) {
   return entry.date.startsWith(monthKey(year, month));
 }
 
+// ---------------------------------------------------------------- pay month
+// Many employers close the month on a fixed day, not on the last one: with a
+// close on the 25th, "December" on the payslip is 26 Nov – 25 Dec. Counting
+// calendar months against such a payslip never adds up, so every monthly sum
+// in the app (report, pay, target, exports) asks here which dates a month is.
+//
+// settings.monthEndDay holds the closing day, 1–28 (every month has one);
+// 0 or missing is an ordinary calendar month. A pay month is named after the
+// month it closes in — the 26th already belongs to the next one.
+export function monthEndDayOf(settings) {
+  const n = Math.round(Number(settings && settings.monthEndDay));
+  return n >= 1 && n <= 28 ? n : 0;
+}
+
+// { from, to } ISO dates (inclusive) of month (y, m) when months close on endDay.
+export function monthRange(y, m, endDay = 0) {
+  if (!endDay) return { from: toISO(new Date(y, m, 1, 12)), to: toISO(new Date(y, m + 1, 0, 12)) };
+  return { from: toISO(new Date(y, m - 1, endDay + 1, 12)), to: toISO(new Date(y, m, endDay, 12)) };
+}
+
+// The month (y, m) a date's work is paid in.
+export function monthOf(date, endDay = 0) {
+  let y = date.getFullYear(), m = date.getMonth();
+  if (endDay && date.getDate() > endDay) { m++; if (m > 11) { m = 0; y++; } }
+  return { y, m };
+}
+
+export function inRange(entry, r) { return entry.date >= r.from && entry.date <= r.to; }
+
+// Calendar days from `from` to `to`, both included.
+export function daysInRange(r) { return Math.round((parseDate(r.to) - parseDate(r.from)) / 86400000) + 1; }
+
+// "26.11" — the short numeric date a payslip prints; the year only on request.
+export function dotDate(iso, withYear = false) {
+  const d = parseDate(iso);
+  return `${d.getDate()}.${d.getMonth() + 1}${withYear ? '.' + String(d.getFullYear()).slice(2) : ''}`;
+}
+
 export function uid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 }

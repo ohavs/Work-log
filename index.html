@@ -68,9 +68,10 @@
       <div class="reports-bar">
         <div class="month-nav">
           <button class="nav-arrow" id="prevMonth" aria-label="החודש הקודם"></button>
-          <button class="month-label" id="monthLabel"><span id="monthName">—</span></button>
+          <button class="month-label" id="monthLabel"><span id="monthName">—</span><small class="month-sub" id="monthSub" hidden></small></button>
           <button class="nav-arrow" id="nextMonth" aria-label="החודש הבא"></button>
         </div>
+        <button class="chip-btn" id="rangeBtn" aria-label="טווח תאריכים"><span data-ic="calendar"></span></button>
         <button class="chip-btn" id="exportBtn" aria-label="ייצוא"><span data-ic="export"></span></button>
       </div>
 
@@ -117,7 +118,7 @@
       <div class="reports-bar">
         <div class="month-nav">
           <button class="nav-arrow" id="moPrev" aria-label="החודש הקודם"></button>
-          <button class="month-label" id="moLabel"><span id="moMonthName">—</span></button>
+          <button class="month-label" id="moLabel"><span id="moMonthName">—</span><small class="month-sub" id="moMonthSub" hidden></small></button>
           <button class="nav-arrow" id="moNext" aria-label="החודש הבא"></button>
         </div>
         <button class="chip-btn" id="payrollBtn" aria-label="הגדרות שכר ומיסים"><span data-ic="settings"></span></button>
@@ -280,11 +281,30 @@
         </div>
 
         <details class="set-group" data-group="pay">
-          <summary><span class="sg-ic" data-ic="wallet"></span><span class="sg-text"><b>שכר ומקומות עבודה</b><small>שכר לשעה · מקומות עבודה · שם לדוח</small></span><span class="sg-chev" data-ic="chevDown"></span></summary>
+          <summary><span class="sg-ic" data-ic="wallet"></span><span class="sg-text"><b>שכר ומקומות עבודה</b><small>שכר לשעה · חודש השכר · מקומות עבודה · שם לדוח</small></span><span class="sg-chev" data-ic="chevDown"></span></summary>
           <div class="sg-body">
             <div class="field">
               <span class="field-label">שכר לשעה</span>
               <div class="input-wrap"><span class="input-prefix">₪</span><input type="number" id="sRate" min="0" step="any" inputmode="decimal" value="0" /></div>
+            </div>
+            <!-- Pay month: when the employer closes the month on a fixed day
+                 (e.g. the 25th), every monthly sum follows those dates. -->
+            <div class="field">
+              <span class="field-label">חודש השכר</span>
+              <div class="seg" id="sMonthMode">
+                <button type="button" data-mode="cal">מה־1 עד סוף החודש</button>
+                <button type="button" data-mode="day">נסגר ביום קבוע</button>
+              </div>
+              <div class="stepper-row" id="sMonthEndRow" hidden>
+                <span class="stepper-label">החודש נסגר ב־</span>
+                <div class="stepper" data-target="sMonthEnd" data-min="1" data-max="28">
+                  <button type="button" class="stepper-btn" data-step="-1" aria-label="יום מוקדם יותר">−</button>
+                  <span class="stepper-val"><b id="sMonthEndVal">25</b> לחודש</span>
+                  <button type="button" class="stepper-btn" data-step="1" aria-label="יום מאוחר יותר">+</button>
+                </div>
+              </div>
+              <input type="hidden" id="sMonthEnd" value="25" />
+              <p class="form-note" id="sMonthNote"></p>
             </div>
             <div class="field">
               <span class="field-label">מקומות עבודה <em>(שכר לכל אחד)</em></span>
@@ -682,6 +702,30 @@
           <span class="switch"><input type="checkbox" id="vqSkipOff" checked /><span class="knob"></span></span>
         </label>
         <p class="form-note" id="vqPreview"></p>
+      </form>
+    </div>
+  </div>
+
+  <!-- ============ Date range sheet (reports) ============ -->
+  <div class="sheet-backdrop" id="rangeSheet" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="rangeTitle">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head"><button type="button" class="text-btn" id="closeRange">ביטול</button><h3 id="rangeTitle">טווח תאריכים</h3><button type="submit" form="rangeForm" class="head-save">הצגה</button></div>
+      <form id="rangeForm" class="form">
+        <div class="field">
+          <span class="field-label">בחירה מהירה</span>
+          <div class="range-presets" id="rangePresets"></div>
+        </div>
+        <div class="field">
+          <span class="field-label">מתאריך</span>
+          <button type="button" class="picker-field" id="rangeFromBtn"><span class="pf-ic" data-ic="calendar"></span><span id="rangeFromText">—</span></button>
+        </div>
+        <div class="field">
+          <span class="field-label">עד תאריך</span>
+          <button type="button" class="picker-field" id="rangeToBtn"><span class="pf-ic" data-ic="calendar"></span><span id="rangeToText">—</span></button>
+        </div>
+        <div class="calc-preview range-preview"><span id="rangePrevHours"></span><span class="rp-days-txt" id="rangePrevDays"></span></div>
+        <button type="button" class="btn ghost-line" id="rangeClear" hidden>חזרה לתצוגה חודשית</button>
       </form>
     </div>
   </div>

@@ -26,7 +26,10 @@
   the owner rejected Currency's brutalist look and magnified pieces of the screen, and asked to look at polished
   listings in the store for inspiration. After approval: the same in en-US, then the Store listing form (texts in
   `store/listing/<locale>/*.txt`; the owner uploads images by hand until the service account exists).
-- The owner paused the listing to fix something in the app first: ask what it is.
+- The owner paused the listing for an app change: v97 = pay month (`settings.monthEndDay`, their job closes on the
+  25th → December = 26.11–25.12; all monthly sums go through `monthRange`/`monthScope`) + a date-range report on the
+  Reports page (calendar chip). The Reports bar gained a chip, so the store captures may need regenerating.
+  Then back to the Store listing (round 3 verdict).
 
 ## Releasing a change
 Every user-visible change must bump **both** version numbers together, or the app won't update:

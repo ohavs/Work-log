@@ -676,6 +676,24 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; justif
 .chip-btn { flex-shrink: 0; width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; background: var(--surface); box-shadow: var(--shadow-sm); color: var(--muted-fg); transition: transform .15s; }
 .chip-btn:active { transform: scale(.9); }
 .chip-btn svg { width: 22px; height: 22px; }
+/* the range chip turns into the way back while a range is showing */
+.chip-btn.on { background: var(--primary); color: var(--on-primary); }
+/* With two chips beside it the month name may shrink, never the arrows. */
+.reports-bar .month-nav { min-width: 0; gap: 2px; }
+.reports-bar .month-label { min-width: 0; flex: 1; padding: 6px 6px; }
+.month-label > span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* the pay month's dates (26.11 – 25.12), or the range's length */
+.month-sub { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; font-weight: 700; color: var(--muted-fg); letter-spacing: 0; margin-top: 1px; font-variant-numeric: tabular-nums; }
+
+/* ---- date range sheet ---- */
+.range-presets { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.range-presets button { padding: 12px 8px; border-radius: 12px; background: var(--surface-2); font-size: 14px; font-weight: 700; color: var(--muted-fg); transition: background .2s, color .2s, transform .12s; }
+.range-presets button:active { transform: scale(.96); }
+.range-presets button.on { background: var(--primary); color: var(--on-primary); }
+.range-preview .rp-days-txt { font-size: 14px; font-weight: 700; opacity: .85; }
+/* a segmented choice inside a settings group: same look as the chips beside it */
+.sg-body .seg { background: var(--surface); }
+.sg-body .seg button.on { background: var(--primary); color: var(--on-primary); box-shadow: none; }
 
 /* ---- list head with inline add ---- */
 .list-head h2 { display: flex; align-items: baseline; gap: 8px; }

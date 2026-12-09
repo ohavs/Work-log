@@ -31,8 +31,8 @@
 // "neutral resolution" does and what the Chrome ground truth confirmed
 // character-by-character for every mixed-content pattern this report uses
 // (dates, break-minutes, money-with-currency, free-text notes).
-import { MONTHS, DOW, TYPE_META, parseDate, workedMinutes, fmtHours, decimalHours, fmtMoney, entryType } from './util.js';
-import { payrollOf, rateOf, grossForMonth, travelForMonth, entryPay, payFactor } from './finance.js';
+import { DOW, TYPE_META, parseDate, workedMinutes, fmtHours, decimalHours, fmtMoney, entryType } from './util.js';
+import { payrollOf, rateOf, entryPay, payFactor } from './finance.js';
 import { saveFile } from './platform.js';
 
 const FONT_REGULAR_URL = './fonts/noto-sans-hebrew/pdf-hebrew-400.ttf';
@@ -67,7 +67,11 @@ const ROW_PAD_H = 7;
 const LINE_H = 12.5;
 const HEADER_H = 26;
 
-function computeReportData({ entries, settings, year, month }) {
+// label: what the report covers ("דצמבר 2026 · 26.11–25.12" or a date range);
+// fileTag: the same, safe for a file name; totalPay: the scope's pay from the
+// app's one calculation (null when it can't be estimated — a fixed salary
+// over a partial range).
+function computeReportData({ entries, settings, label, fileTag, totalPay }) {
   const p = payrollOf(settings);
   const cur = settings.currency || '₪';
   const sorted = [...entries].sort((a, b) => a.date.localeCompare(b.date) || (a.start || '').localeCompare(b.start || ''));
@@ -78,7 +82,7 @@ function computeReportData({ entries, settings, year, month }) {
   const rows = sorted.map((e) => {
     const d = parseDate(e.date);
     const t = entryType(e);
-    const dateCell = `${d.getDate()}/${month + 1} · ${DOW[d.getDay()]}`;
+    const dateCell = `${d.getDate()}/${d.getMonth() + 1} · ${DOW[d.getDay()]}`;
     if (t !== 'work') {
       if (t === 'vacation') {
         vacationDays++;
@@ -117,12 +121,11 @@ function computeReportData({ entries, settings, year, month }) {
   const offParts = [];
   if (vacationDays) offParts.push(`${vacationDays} ימי חופשה`);
   if (sickDays) offParts.push(`${sickDays} ימי מחלה`);
-  // Same central calculation as everywhere else in the app (grossForMonth +
-  // travel) — not summed from the rows above — so a global/fixed-salary
-  // month's summary total matches the rest of the app (and any shortfall
-  // deduction) instead of an hourly-rate estimate that could disagree.
-  const totalPay = grossForMonth(entries, settings, year, month).gross + travelForMonth(entries, settings, year, month).total;
-  const anyRate = Number(settings.rate) > 0 || entries.some((e) => e.rate) || totalPay > 0;
+  // totalPay is the same central calculation as everywhere else in the app
+  // (grossFor + travel) — not summed from the rows above — so a global/fixed-
+  // salary month's summary total matches the rest of the app (and any
+  // shortfall deduction) instead of an hourly-rate estimate that could disagree.
+  const anyRate = totalPay != null && (Number(settings.rate) > 0 || entries.some((e) => e.rate) || totalPay > 0);
 
   const cards = [
     { value: fmtHours(totalMin), label: 'סך שעות' },
@@ -132,9 +135,9 @@ function computeReportData({ entries, settings, year, month }) {
   if (offParts.length) cards.push({ value: String(vacationDays + sickDays), label: offParts.join(' · ') });
 
   return {
-    fileBase: `שעות-עבודה-${MONTHS[month]}-${year}`,
+    fileBase: `שעות-עבודה-${fileTag}`,
     title: 'דוח שעות עבודה',
-    subtitle: `${MONTHS[month]} ${year}${settings.name ? ' · ' + settings.name : ''}`,
+    subtitle: `${label}${settings.name ? ' · ' + settings.name : ''}`,
     cards,
     rows,
     hasRows: rows.length > 0,
@@ -472,8 +475,8 @@ function printFallback(el, data) {
   setTimeout(cleanup, 60000); // safety net if afterprint never fires (e.g. dialog dismissed oddly)
 }
 
-export async function exportPDF({ entries, settings, year, month }) {
-  const data = computeReportData({ entries, settings, year, month });
+export async function exportPDF({ entries, settings, label, fileTag, totalPay }) {
+  const data = computeReportData({ entries, settings, label, fileTag, totalPay });
   try {
     await renderToFile(data);
     return { method: 'file' };
