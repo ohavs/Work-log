@@ -115,6 +115,7 @@ export async function notify({ title, body, tag = 'wl' }) {
             id: Math.abs(hashCode(tag)) % 2147483647,
             title, body,
             smallIcon: 'ic_stat_icon',
+            isExactNotification: false,
           }],
         });
         return true;
@@ -191,6 +192,14 @@ export async function syncScheduledNotifications(items) {
         // allowWhileIdle gets the alarm through Doze, which is exactly the
         // state a phone is in at the times these fire.
         schedule: { at: new Date(n.at), allowWhileIdle: true },
+        // The plugin defaults to exact alarms, and on Android 12+ it opens the
+        // "Alarms & reminders" settings screen on every schedule() call the
+        // app isn't allowed exact alarms for — which is every call, since the
+        // manifest removes SCHEDULE_EXACT_ALARM for Play (v93). Inexact +
+        // allowWhileIdle is what these already got; this only stops the
+        // screen. Applies to notify() above too: it has no schedule, yet the
+        // plugin still checks.
+        isExactNotification: false,
       })),
     });
     return { scheduled: items.length, cancelled };
