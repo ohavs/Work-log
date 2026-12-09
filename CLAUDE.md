@@ -11,7 +11,7 @@
   in a session is sent to the owner, not committed. Public ids (Firebase web config) are fine in code.
 
 ## Google Play launch (in progress, started 2026-11-12)
-- The plan, the decisions and every step: `docs/PLAY_LAUNCH_PLAN.md` (Hebrew). Stage 0 is decided (see the doc). The GitHub APK is frozen (v92; on 9.12 the owner asked for hops to their phone until Play works: `github-apk-once.yml` (workflow_dispatch) publishes a release, `android-v97-1`, `android-v98-2`; v97+ has no updater, so the owner installs by hand from `https://github.com/ohavs/Work-log/releases/latest/download/work-log-vNN.apk`): `android.yml` builds only the Play AAB
+- The plan, the decisions and every step: `docs/PLAY_LAUNCH_PLAN.md` (Hebrew). Stage 0 is decided (see the doc). The GitHub APK is frozen (v92; on 9.12 the owner asked for hops to their phone until Play works: `github-apk-once.yml` (workflow_dispatch) publishes a release, `android-v97-1`, `android-v98-2`, v99; v97+ has no updater, so the owner installs by hand from `https://github.com/ohavs/Work-log/releases/latest/download/work-log-vNN.apk`): `android.yml` builds only the Play AAB
   (versionCode 1000 + run number, upload key = the existing `ANDROID_KEYSTORE_*` secrets).
 - The owner asked: give their steps ONE AT A TIME (one form per message), in Hebrew only, complete in the reply (links, exact text to copy),
   never "see the repo".
@@ -30,6 +30,8 @@
   25th → December = 26.11–25.12; all monthly sums go through `monthRange`/`monthScope`) + a date-range report on the
   Reports page (calendar chip). The Reports bar gained a chip, so the store captures may need regenerating.
   v98: the main workplace is a named card in Settings (`settings.mainJobName`, filter value `__main`).
+  v99: every `LocalNotifications.schedule()` passes `isExactNotification: false` — plugin 8.3 otherwise opens the
+  "Alarms & reminders" screen on each call, since the manifest removes `SCHEDULE_EXACT_ALARM` (owner saw it on clock-in).
   Next: ask the owner whether anything else in the app needs fixing; then back to the Store listing (round 3 verdict).
 
 ## Releasing a change
